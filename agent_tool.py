@@ -553,16 +553,140 @@ def execute_agent(agent_name: str, message: str) -> Path:
 """,
     },
 
-    "compound-engineering": {
-        "description": "Log failures and drive nightly automated improvements",
+    "ap-plan": {
+        "description": "Design and scaffold a new agent definition using agent-tool",
         "content": """\
-# Skill: Compound Engineering
+# Skill: Agent Platform Plan (ap-plan)
 
 ## Purpose
-Continuously improve the agent by learning from failures.
-Every error is an opportunity to become more reliable.
+Design and create a new agent definition from requirements,
+producing a valid agent-tool scaffold ready for export to any platform.
 
-## Failure Logging
+## Process
+
+### 1. Gather requirements
+Before creating anything, clarify:
+- What is the agent's primary purpose?
+- Which platform will it run on? (nanoclaw, claude-code, openai, …)
+- What capabilities does it need?
+- Are there any compliance / risk requirements?
+- Which other agents might it need to call? (→ ap-execute)
+
+### 2. Choose a name
+Agent names must be kebab-case lowercase: `my-agent`, `price-monitor`, `data-analyst`.
+
+### 3. Scaffold with agent-tool
+
+```bash
+python agent_tool.py init --name <name> --description "<one line>" [--template minimal|standard]
+```
+
+`standard` creates skills/, tools/, memory/, failures.md.
+`minimal` creates only agent.yaml + SOUL.md.
+
+### 4. Edit agent.yaml
+Set at minimum:
+- `model.preferred` — choose the right model for the task
+- `capabilities` — list what the agent can do
+- `tags` — for discoverability
+- `metadata.platform` — target platform
+
+### 5. Write SOUL.md
+Define identity and personality. Include:
+- What the agent IS (one paragraph)
+- Personality traits (bullet list)
+- Approach / methodology
+
+### 6. Write RULES.md (standard template)
+Define hard constraints:
+- Must Always (non-negotiable behaviours)
+- Must Never (hard prohibitions)
+- Platform-specific formatting rules
+
+### 7. Install relevant skills
+
+```bash
+python agent_tool.py skills --install ap-execute <agent-dir>
+python agent_tool.py skills --install ap-improve <agent-dir>
+```
+
+### 8. Validate and export
+
+```bash
+python agent_tool.py validate <agent-dir>
+python agent_tool.py export --format nanoclaw <agent-dir> --out CLAUDE.md
+```
+
+## Output
+A validated agent directory ready for deployment.
+""",
+    },
+
+    "ap-improve": {
+        "description": "Improve an agent definition based on failures and feedback",
+        "content": """\
+# Skill: Agent Platform Improve (ap-improve)
+
+## Purpose
+Continuously improve an agent definition by analysing failures,
+updating the definition files, and re-exporting to the platform.
+
+## Trigger
+- A failures.md OPEN item has been open for > 24 hours
+- The user asks to improve an agent
+- The nightly compound engineering scheduler runs
+
+## Process
+
+### 1. Read failures.md
+
+Open `failures.md` and find all `### OPEN` items. For each:
+- Understand the error and context
+- Check whether a fix has already been attempted
+- Assess root cause (missing capability, wrong rule, brittle code, etc.)
+
+### 2. Generate static suggestions (optional)
+
+```bash
+python agent_tool.py improve <agent-dir>
+# Writes IMPROVEMENTS.md with pattern-matched suggestions
+```
+
+### 3. Implement fixes
+
+Depending on root cause, update the relevant file:
+
+| Root cause | File to update |
+|------------|---------------|
+| Agent doesn't know how to do X | SOUL.md — add to approach |
+| Agent does something it shouldn't | RULES.md — add to Must Never |
+| Missing tool or integration | agent.yaml — add to tools/capabilities |
+| Wrong model choice | agent.yaml — update model.preferred |
+| Missing skill | Install via `ap-install`, add to agent.yaml skills |
+| Brittle script / dependency | Fix the script; log in RULES.md if recurrent |
+
+### 4. Mark item RESOLVED
+
+Update failures.md — change `### OPEN` to `### RESOLVED`:
+
+```markdown
+### RESOLVED — YYYY-MM-DD — Brief title
+
+**Resolved**: YYYY-MM-DD
+**Fix**: What was changed
+**Files modified**: agent.yaml, SOUL.md
+```
+
+### 5. Re-validate and re-export
+
+```bash
+python agent_tool.py validate <agent-dir>
+python agent_tool.py export --format nanoclaw <agent-dir> --out CLAUDE.md
+```
+
+Deploy the updated CLAUDE.md to the platform.
+
+## Logging new failures
 
 When you encounter an error you cannot resolve, append to `failures.md`:
 
@@ -576,38 +700,113 @@ When you encounter an error you cannot resolve, append to `failures.md`:
 **Attempted fixes**: What you already tried
 ```
 
-## Resolution
+## Best Practices
+- Fix root causes in the definition, not just in one-off scripts
+- One fix per OPEN item — keep changes focused
+- Re-export and test after every change
+- Review RESOLVED items monthly to ensure fixes held
+""",
+    },
 
-When a fix is implemented, update the item:
+    "ap-validate": {
+        "description": "Validate an agent definition and report errors",
+        "content": """\
+# Skill: Agent Platform Validate (ap-validate)
 
-```markdown
-### RESOLVED — YYYY-MM-DD — Brief title
+## Purpose
+Check an agent definition for correctness before export or deployment.
 
-**Resolved**: YYYY-MM-DD
-**Fix**: What was changed
-**Files modified**: List of changed files
-```
-
-## Automated Nightly Improvement
-
-A scheduled agent runs at 2 AM, reads `failures.md`, and:
-1. Investigates each OPEN item
-2. Implements fixes where possible
-3. Marks fixed items as RESOLVED
-4. Logs findings to `IMPROVEMENTS.md`
-
-To generate static improvement suggestions without an AI agent:
+## Usage
 
 ```bash
-python agent_tool.py improve /path/to/agent
+python agent_tool.py validate <agent-dir>
 ```
 
-## Best Practices
-- Log failures immediately while context is fresh
-- Be specific: include exact error messages
-- Record what you already tried to avoid repeated attempts
-- Review RESOLVED items weekly to confirm fixes held
-- The nightly agent accumulates compound improvements over time
+Returns `✓  name v0.0.0 is valid` or a list of errors.
+
+## What Is Checked
+
+| Check | Rule |
+|-------|------|
+| Required fields | name, version, description must be present |
+| Name format | kebab-case lowercase (`^[a-z][a-z0-9-]*$`) |
+| Version format | semver X.Y.Z |
+| SOUL.md | Must exist |
+| High/critical risk | human_in_the_loop must be always or conditional |
+| High/critical risk | audit_logging must be true |
+
+## Common Errors and Fixes
+
+*Missing required field: 'name'*
+→ Add `name: my-agent` to agent.yaml
+
+*name must be kebab-case*
+→ Rename to lowercase with hyphens: `MyAgent` → `my-agent`
+
+*Missing SOUL.md*
+→ Create SOUL.md with at minimum a heading and one paragraph
+
+*Risk tier 'high' requires human_in_the_loop: always|conditional*
+→ Add to compliance.supervision in agent.yaml
+
+## When to Run
+- After every edit to agent.yaml
+- Before exporting to a platform
+- As part of CI (add `python agent_tool.py validate .` to your pipeline)
+""",
+    },
+
+    "ap-export": {
+        "description": "Export an agent definition to a platform-specific format",
+        "content": """\
+# Skill: Agent Platform Export (ap-export)
+
+## Purpose
+Convert a universal agent.yaml definition into a platform-specific
+configuration file ready for deployment.
+
+## Usage
+
+```bash
+python agent_tool.py export --format FORMAT <agent-dir> [--out FILE]
+```
+
+## Supported Formats
+
+| Format | Output | Use for |
+|--------|--------|---------|
+| `nanoclaw` | CLAUDE.md | NanoClaw WhatsApp/Telegram agents |
+| `claude-code` | CLAUDE.md | Claude Code, Cursor, standard markdown |
+| `system-prompt` | markdown | Any LLM via copy-paste |
+| `openai` | Python file | OpenAI Agents SDK |
+
+## Deployment Workflows
+
+### NanoClaw
+
+```bash
+python agent_tool.py export --format nanoclaw ./my-agent --out CLAUDE.md
+# Copy CLAUDE.md to the group folder: groups/<group-name>/CLAUDE.md
+```
+
+### Claude Code / Cursor
+
+```bash
+python agent_tool.py export --format claude-code ./my-agent --out CLAUDE.md
+# CLAUDE.md goes in the project root or .claude/CLAUDE.md
+```
+
+### OpenAI Agents SDK
+
+```bash
+python agent_tool.py export --format openai ./my-agent --out agent.py
+python agent.py "Your prompt here"
+```
+
+## After Export
+- Validate the output looks correct before deploying
+- Commit both the source agent.yaml AND the exported file to version control
+- Tag releases: `git tag v1.0.0` when deploying a stable version
 """,
     },
 }
