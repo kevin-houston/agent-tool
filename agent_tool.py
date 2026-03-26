@@ -809,6 +809,115 @@ python agent.py "Your prompt here"
 - Tag releases: `git tag v1.0.0` when deploying a stable version
 """,
     },
+
+    "ap-cleanup": {
+        "description": "Clean up stale agent files, resolved failures, and orphaned resources",
+        "content": """\
+# Skill: Agent Platform Cleanup (ap-cleanup)
+
+## Purpose
+Remove stale data, archive resolved failures, and prune orphaned resources
+from an agent definition to keep the workspace lean and maintainable.
+
+## When to Run
+- Monthly as part of routine maintenance
+- After a major version bump or refactor
+- When the agent's workspace is growing unexpectedly
+- Before archiving or deprecating an agent
+
+## What to Clean
+
+### 1. failures.md — archive resolved items
+
+Move all `### RESOLVED` entries older than 30 days into an archive file:
+
+```bash
+# Manually or via the improve command:
+python agent_tool.py improve <agent-dir>
+# Then inspect IMPROVEMENTS.md for archival candidates
+```
+
+Archive format — create `failures_archive.md`:
+
+```markdown
+# Failures Archive
+
+Archived from failures.md on YYYY-MM-DD.
+
+### RESOLVED — YYYY-MM-DD — Title
+...
+```
+
+Keep `failures.md` containing only `### OPEN` items and recent `### RESOLVED`
+(within the last 30 days).
+
+### 2. Orphaned skill directories
+
+Check `skills/` for directories that are not listed in `agent.yaml`:
+
+```bash
+# List installed skills vs declared skills
+ls skills/
+# Compare with agent.yaml skills: [...]
+```
+
+Remove any skill directory not referenced in `agent.yaml` skills list.
+
+### 3. Stale conversation history
+
+If the agent uses a `conversations/` folder with a rolling window:
+
+- Keep the last N sessions (default: 30)
+- Delete older session files
+- Update any index file
+
+```python
+from pathlib import Path
+import time
+
+KEEP_DAYS = 30
+cutoff = time.time() - KEEP_DAYS * 86400
+for f in Path("conversations").glob("*.md"):
+    if f.stat().st_mtime < cutoff:
+        f.unlink()
+        print(f"Removed: {f}")
+```
+
+### 4. Temp and generated files
+
+Remove temporary outputs that were never committed:
+
+- `IMPROVEMENTS.md` (regenerated on demand — safe to delete after review)
+- `*.tmp`, `*.bak` files
+- Exported files if re-export is planned (`--out` target)
+
+### 5. Validate after cleanup
+
+Always re-validate after any structural changes:
+
+```bash
+python agent_tool.py validate <agent-dir>
+```
+
+## What NOT to Clean
+- `SOUL.md`, `RULES.md`, `DUTIES.md` — core identity files, never delete
+- `agent.yaml` — source of truth, never delete
+- `### OPEN` items in failures.md — active issues must stay visible
+- Any file referenced in `agent.yaml` tools or memory sections
+
+## Output
+A clean agent directory with only current, relevant files.
+Log the cleanup in `failures.md` as a maintenance note:
+
+```markdown
+### RESOLVED — YYYY-MM-DD — Routine cleanup
+
+**Agent**: agent-name
+**Fix**: Archived N resolved failures; removed N orphaned skill dirs
+**Files modified**: failures.md, failures_archive.md, skills/
+```
+""",
+    },
 }
 
 
